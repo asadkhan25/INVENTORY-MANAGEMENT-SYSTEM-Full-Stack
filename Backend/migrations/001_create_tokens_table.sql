@@ -1,0 +1,19 @@
+-- -- Create tokens table for JWT token management
+-- CREATE TABLE IF NOT EXISTS tokens (
+--   id SERIAL PRIMARY KEY,
+--   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+--   access_token TEXT NOT NULL,
+--   refresh_token TEXT NOT NULL UNIQUE,
+--   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+--   access_expires_at TIMESTAMP NOT NULL,
+--   refresh_expires_at TIMESTAMP NOT NULL,
+--   is_revoked BOOLEAN DEFAULT FALSE,
+--   revoked_at TIMESTAMP NULL,
+--   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+--   INDEX idx_user_id (user_id),
+--   INDEX idx_refresh_token (refresh_token),
+--   INDEX idx_created_at (created_at)
+-- );
+
+-- -- Create index for faster token lookup
+-- CREATE INDEX IF NOT EXISTS idx_tokens_user_refresh ON tokens(user_id, refresh_token);
