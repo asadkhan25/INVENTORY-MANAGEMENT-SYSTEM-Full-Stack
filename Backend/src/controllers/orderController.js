@@ -84,7 +84,7 @@ export const getMyOrders = async (req, res) => {
   const startTime = Date.now();
   console.log("Function GetMyOrders start Time", startTime);
   const userId = req.user.id;
-  const orders = await pool.query('SELECT * FROM orders WHERE user_id=$1', [userId]);
+  const orders = await pool.query('SELECT * FROM orders WHERE user_id=$1 ORDER BY created_at DESC', [userId]);
   const endTime = Date.now();
   console.log("Function GetMyOrders End Time", endTime);
   console.log("Function GetMyOrders Total Time Taken", endTime - startTime);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { authAPI } from '../services/apiService';
+import { authAPI, demoAPI } from '../services/apiService';
 import { AuthContext } from './AuthContext';
 
 export const AuthProvider = ({ children }) => {
@@ -8,7 +8,6 @@ export const AuthProvider = ({ children }) => {
   const [error, setError] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
-  // Check if user is already logged in on app load
   useEffect(() => {
     const checkAuth = async () => {
       const token = localStorage.getItem('accessToken');
@@ -18,6 +17,7 @@ export const AuthProvider = ({ children }) => {
         try {
           const response = await authAPI.me();
           setUser(response.data.user);
+          localStorage.setItem('user', JSON.stringify(response.data.user));
           setIsAuthenticated(true);
         } catch (err) {
           console.error('Auth check failed:', err);
@@ -32,24 +32,47 @@ export const AuthProvider = ({ children }) => {
     checkAuth();
   }, []);
 
+  const persistSession = (accessToken, refreshToken, loggedInUser) => {
+    localStorage.setItem('accessToken', accessToken);
+    localStorage.setItem('refreshToken', refreshToken);
+    localStorage.setItem('user', JSON.stringify(loggedInUser));
+    setUser(loggedInUser);
+    setIsAuthenticated(true);
+  };
+
   const login = useCallback(async (email, password) => {
     setLoading(true);
     setError(null);
     try {
       const response = await authAPI.login(email, password);
-      const { accessToken, refreshToken, user } = response.data;
-
-      // Store tokens and user in localStorage
-      localStorage.setItem('accessToken', accessToken);
-      localStorage.setItem('refreshToken', refreshToken);
-      localStorage.setItem('user', JSON.stringify(user));
-
-      setUser(user);
-      setIsAuthenticated(true);
-
-      return { success: true, user };
+      const { accessToken, refreshToken, user: loggedInUser } = response.data;
+      persistSession(accessToken, refreshToken, loggedInUser);
+      return { success: true, user: loggedInUser };
     } catch (err) {
-      const errorMessage = err.response?.data?.message || 'Login failed';
+      const errorMessage =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        'Login failed';
+      setError(errorMessage);
+      return { success: false, error: errorMessage };
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const demoLogin = useCallback(async (role) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await demoAPI.loginAsRole(role);
+      const { accessToken, refreshToken, user: loggedInUser } = response.data;
+      persistSession(accessToken, refreshToken, loggedInUser);
+      return { success: true, user: loggedInUser };
+    } catch (err) {
+      const errorMessage =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        'Demo login failed';
       setError(errorMessage);
       return { success: false, error: errorMessage };
     } finally {
@@ -62,19 +85,16 @@ export const AuthProvider = ({ children }) => {
     setError(null);
     try {
       const response = await authAPI.register(userData);
-      const { accessToken, refreshToken, user } = response.data;
-
-      // Store tokens and user in localStorage
-      localStorage.setItem('accessToken', accessToken);
-      localStorage.setItem('refreshToken', refreshToken);
-      localStorage.setItem('user', JSON.stringify(user));
-
-      setUser(user);
-      setIsAuthenticated(true);
-
-      return { success: true, user };
+      const { accessToken, refreshToken, user: registeredUser } = response.data;
+      if (accessToken && refreshToken && registeredUser) {
+        persistSession(accessToken, refreshToken, registeredUser);
+      }
+      return { success: true, user: registeredUser };
     } catch (err) {
-      const errorMessage = err.response?.data?.message || 'Registration failed';
+      const errorMessage =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        'Registration failed';
       setError(errorMessage);
       return { success: false, error: errorMessage };
     } finally {
@@ -89,7 +109,6 @@ export const AuthProvider = ({ children }) => {
     } catch (err) {
       console.error('Logout error:', err);
     } finally {
-      // Clear localStorage regardless of API call success
       localStorage.clear();
       setUser(null);
       setIsAuthenticated(false);
@@ -103,6 +122,7 @@ export const AuthProvider = ({ children }) => {
     error,
     isAuthenticated,
     login,
+    demoLogin,
     register,
     logout,
     setError,

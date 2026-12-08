@@ -1,17 +1,37 @@
 import pg from 'pg';
 import dotenv from 'dotenv';
+
 dotenv.config();
 
-const { DB_USER, DB_PASS, DB_HOST, DB_PORT, DATABASE } = process.env;
+const connectionString =
+  process.env.DATABASE_URL_POOLED ||
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_URL;
 
-export const pool = new pg.Pool({
-  user: DB_USER,
-  password: DB_PASS,
-  host: DB_HOST,
-  port: DB_PORT,
-  database: DATABASE
+const shouldUseSsl = (connStr) => {
+  if (!connStr) return false;
+  if (connStr.includes('localhost') || connStr.includes('127.0.0.1')) {
+    return false;
+  }
+  return { rejectUnauthorized: false };
+};
+
+export const pool = connectionString
+  ? new pg.Pool({
+      connectionString,
+      ssl: shouldUseSsl(connectionString),
+      max: 10,
+      idleTimeoutMillis: 15000,
+      connectionTimeoutMillis: 10000,
+    })
+  : new pg.Pool({
+      user: process.env.DB_USER,
+      password: process.env.DB_PASS,
+      host: process.env.DB_HOST || 'localhost',
+      port: process.env.DB_PORT ? Number(process.env.DB_PORT) : 5432,
+      database: process.env.DATABASE || 'inventory',
+    });
+
+pool.on('error', (err) => {
+  console.error('Unexpected PostgreSQL pool error:', err.message);
 });
-
-pool.connect()
-  .then(() => console.log("\nCongrulations \"AK\" Database Connected Successfully!"))
-  .catch(err => console.error("Try Again \"AK\" Database Connection Failed:", err));

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Navbar from '../components/Navbar';
 import { productAPI, orderAPI, invoiceAPI } from '../services/apiService';
 import '../styles/Dashboard.css';
@@ -8,6 +8,7 @@ const UserDashboard = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState(null);
   const [activeTab, setActiveTab] = useState('products');
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
@@ -17,29 +18,42 @@ const UserDashboard = () => {
   const [invoiceData, setInvoiceData] = useState(null);
   const [isLoadingInvoice, setIsLoadingInvoice] = useState(false);
 
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        
-        // Fetch products and user's orders
-        const [productsRes, ordersRes] = await Promise.all([
-          productAPI.getAll(),
-          orderAPI.getMyOrders(),
-        ]);
+  const showToast = (type, text) => {
+    setNotice({ type, text });
+    setTimeout(() => {
+      setNotice((prev) => (prev?.text === text ? null : prev));
+    }, 4000);
+  };
 
-        setProducts(productsRes.data.products || []);
-        setOrders(ordersRes.data.orders || []);
-      } catch (err) {
-        console.error('Error fetching data:', err);
-        setError('Failed to load dashboard data');
-      } finally {
-        setLoading(false);
-      }
-    };
+  const fetchData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError('');
 
-    fetchData();
+      const [productsRes, ordersRes] = await Promise.all([
+        productAPI.getAll(),
+        orderAPI.getMyOrders(),
+      ]);
+
+      setProducts(productsRes.data.products || []);
+      setOrders(ordersRes.data.orders || []);
+    } catch (err) {
+      console.error('Error fetching data:', err);
+      setError(err.response?.data?.error || 'Failed to load dashboard data');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchData();
+    const handleReset = () => {
+      fetchData();
+      showToast('success', 'Demo dataset restored to initial state.');
+    };
+    window.addEventListener('demo-data-reset', handleReset);
+    return () => window.removeEventListener('demo-data-reset', handleReset);
+  }, [fetchData]);
 
   const handleOrderClick = (product) => {
     if (product.stock > 0) {
@@ -47,13 +61,14 @@ const UserDashboard = () => {
       setOrderQuantity(1);
       setShowOrderModal(true);
     } else {
-      alert('This product is out of stock');
+      showToast('error', 'This product is currently out of stock.');
     }
   };
 
   const handlePlaceOrder = async () => {
-    if (!selectedProduct || orderQuantity < 1) {
-      alert('Please select a valid quantity');
+    const qty = parseInt(orderQuantity, 10);
+    if (!selectedProduct || Number.isNaN(qty) || qty < 1) {
+      showToast('error', 'Please select a valid quantity.');
       return;
     }
 
@@ -63,27 +78,20 @@ const UserDashboard = () => {
         items: [
           {
             product_id: selectedProduct.id,
-            quantity: parseInt(orderQuantity)
-          }
-        ]
+            quantity: qty,
+          },
+        ],
       });
-      
-      alert('Order placed successfully! ✅');
+
+      showToast('success', 'Order placed successfully!');
       setShowOrderModal(false);
       setSelectedProduct(null);
       setOrderQuantity(1);
-      
-      // Refresh orders and products
-      const [productsRes, ordersRes] = await Promise.all([
-        productAPI.getAll(),
-        orderAPI.getMyOrders(),
-      ]);
-      setProducts(productsRes.data.products || []);
-      setOrders(ordersRes.data.orders || []);
+
+      await fetchData();
       setActiveTab('orders');
     } catch (err) {
-      console.error('Error placing order:', err);
-      alert('Error placing order: ' + (err.response?.data?.error || err.message));
+      showToast('error', err.response?.data?.error || err.message || 'Error placing order');
     } finally {
       setIsOrdering(false);
     }
@@ -96,8 +104,7 @@ const UserDashboard = () => {
       setInvoiceData(response.data.data);
       setShowInvoiceModal(true);
     } catch (err) {
-      console.error('Error generating invoice:', err);
-      alert('Error generating invoice: ' + (err.response?.data?.error || err.message));
+      showToast('error', err.response?.data?.error || err.message || 'Error generating invoice');
     } finally {
       setIsLoadingInvoice(false);
     }
@@ -108,16 +115,17 @@ const UserDashboard = () => {
     try {
       const response = await invoiceAPI.downloadInvoice();
       const element = document.createElement('a');
-      const file = new Blob([JSON.stringify(response.data, null, 2)], { type: 'application/json' });
+      const file = new Blob([JSON.stringify(response.data, null, 2)], {
+        type: 'application/json',
+      });
       element.href = URL.createObjectURL(file);
       element.download = `invoice-${new Date().toISOString().split('T')[0]}.json`;
       document.body.appendChild(element);
       element.click();
       document.body.removeChild(element);
-      alert('Invoice downloaded successfully! ✅');
+      showToast('success', 'Invoice downloaded successfully.');
     } catch (err) {
-      console.error('Error downloading invoice:', err);
-      alert('Error downloading invoice: ' + (err.response?.data?.error || err.message));
+      showToast('error', err.response?.data?.error || err.message || 'Error downloading invoice');
     } finally {
       setIsLoadingInvoice(false);
     }
@@ -138,8 +146,16 @@ const UserDashboard = () => {
       <div className="dashboard-container">
         <div className="dashboard-content">
           <h2>Welcome to Your Dashboard</h2>
-          
+
           {error && <div className="error-message">{error}</div>}
+          {notice && (
+            <div className={`notice-banner ${notice.type}`}>
+              <span>{notice.text}</span>
+              <button type="button" className="notice-close" onClick={() => setNotice(null)}>
+                ×
+              </button>
+            </div>
+          )}
 
           {/* Tab Navigation */}
           <div className="tab-navigation">
@@ -169,24 +185,42 @@ const UserDashboard = () => {
                     <div key={product.id} className="product-card">
                       <div className="product-image">
                         {product.image_path ? (
-                          <img src={product.image_path} alt={product.name} onError={(e) => {
-                            e.target.style.display = 'none';
-                            e.target.nextSibling.style.display = 'flex';
-                          }} />
+                          <img
+                            src={product.image_path}
+                            alt={product.name}
+                            onError={(e) => {
+                              e.target.style.display = 'none';
+                              if (e.target.nextSibling) {
+                                e.target.nextSibling.style.display = 'flex';
+                              }
+                            }}
+                          />
                         ) : null}
-                        <div style={{ display: product.image_path ? 'none' : 'flex', fontSize: '60px', alignItems: 'center', justifyContent: 'center' }}>
+                        <div
+                          className="no-image"
+                          style={{
+                            display: product.image_path ? 'none' : 'flex',
+                            fontSize: '60px',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
                           📦
                         </div>
                       </div>
                       <div className="product-info">
                         <h4>{product.name}</h4>
-                        <p>{product.description}</p>
+                        <p className="product-desc">{product.description}</p>
                         <div className="product-meta">
-                          <span className="price-badge">Rs. {product.price}</span>
-                          <span className="stock-badge">Stock: {product.stock || product.quantity}</span>
+                          <span className="price-badge">
+                            Rs. {parseFloat(product.price).toLocaleString()}
+                          </span>
+                          <span className="stock-badge">
+                            Stock: {product.stock ?? product.quantity}
+                          </span>
                         </div>
                         <div className="product-actions">
-                          <button 
+                          <button
                             className="order-btn"
                             onClick={() => handleOrderClick(product)}
                             disabled={product.stock === 0}
@@ -208,8 +242,8 @@ const UserDashboard = () => {
               <div className="orders-header">
                 <h3>Your Orders</h3>
                 {orders.length > 0 && (
-                  <button 
-                    className="invoice-btn" 
+                  <button
+                    className="invoice-btn"
                     onClick={handleGenerateInvoice}
                     disabled={isLoadingInvoice}
                   >
@@ -225,14 +259,22 @@ const UserDashboard = () => {
                     <div key={order.id} className="order-card">
                       <div className="order-header">
                         <span className="order-id">Order #{order.id}</span>
-                        <span className={`order-status status-${order.status}`}>
+                        <span className={`order-status status-${order.status || 'pending'}`}>
                           {order.status || 'pending'}
                         </span>
                       </div>
                       <div className="order-details">
-                        <p><strong>Total Amount:</strong> Rs. {order.total_price || order.total_amount || 0}</p>
-                        <p><strong>Order Date:</strong> {new Date(order.created_at).toLocaleDateString()}</p>
-                        <p><strong>Status:</strong> {order.status || 'Pending'}</p>
+                        <p>
+                          <strong>Total Amount:</strong> Rs.{' '}
+                          {parseFloat(order.total_price || order.total_amount || 0).toLocaleString()}
+                        </p>
+                        <p>
+                          <strong>Order Date:</strong>{' '}
+                          {new Date(order.created_at).toLocaleDateString()}
+                        </p>
+                        <p>
+                          <strong>Status:</strong> {order.status || 'Pending'}
+                        </p>
                       </div>
                     </div>
                   ))}
@@ -245,38 +287,58 @@ const UserDashboard = () => {
         {/* Order Modal */}
         {showOrderModal && selectedProduct && (
           <div className="modal-overlay" onClick={() => setShowOrderModal(false)}>
-            <div className="modal-content" onClick={e => e.stopPropagation()}>
+            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
               <div className="modal-header">
                 <h2>Place Order</h2>
-                <button className="modal-close" onClick={() => setShowOrderModal(false)}>✕</button>
+                <button className="modal-close" onClick={() => setShowOrderModal(false)}>
+                  ✕
+                </button>
               </div>
-              
+
               <div className="order-modal-body">
                 <div className="product-summary">
-                  <img src={selectedProduct.image_path || '📦'} alt={selectedProduct.name} style={{width: '100px', height: '100px', objectFit: 'cover', borderRadius: '5px'}} />
+                  {selectedProduct.image_path ? (
+                    <img src={selectedProduct.image_path} alt={selectedProduct.name} />
+                  ) : (
+                    <div className="order-product-placeholder">📦</div>
+                  )}
                   <div>
                     <h3>{selectedProduct.name}</h3>
-                    <p>Price: Rs. {selectedProduct.price}</p>
+                    <p>Price: Rs. {parseFloat(selectedProduct.price).toLocaleString()}</p>
                     <p>Available Stock: {selectedProduct.stock}</p>
                   </div>
                 </div>
 
                 <div className="quantity-section">
                   <label>Quantity:</label>
-                  <input 
-                    type="number" 
-                    min="1" 
+                  <input
+                    type="number"
+                    min="1"
                     max={selectedProduct.stock}
                     value={orderQuantity}
                     onChange={(e) => setOrderQuantity(e.target.value)}
                   />
-                  <p className="total-price">Total: Rs. {selectedProduct.price * orderQuantity}</p>
+                  <p className="total-price">
+                    Total: Rs.{' '}
+                    {(parseFloat(selectedProduct.price) * (parseInt(orderQuantity, 10) || 0)).toLocaleString()}
+                  </p>
                 </div>
               </div>
 
               <div className="modal-footer">
-                <button type="button" className="cancel-btn" onClick={() => setShowOrderModal(false)}>Cancel</button>
-                <button type="button" className="submit-btn" onClick={handlePlaceOrder} disabled={isOrdering}>
+                <button
+                  type="button"
+                  className="cancel-btn"
+                  onClick={() => setShowOrderModal(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="submit-btn"
+                  onClick={handlePlaceOrder}
+                  disabled={isOrdering}
+                >
                   {isOrdering ? 'Placing Order...' : 'Place Order'}
                 </button>
               </div>
@@ -287,28 +349,35 @@ const UserDashboard = () => {
         {/* Invoice Modal */}
         {showInvoiceModal && invoiceData && (
           <div className="modal-overlay" onClick={() => setShowInvoiceModal(false)}>
-            <div className="invoice-modal-content" onClick={e => e.stopPropagation()}>
+            <div className="invoice-modal-content" onClick={(e) => e.stopPropagation()}>
               <div className="modal-header">
                 <h2>📄 Invoice</h2>
-                <button className="modal-close" onClick={() => setShowInvoiceModal(false)}>✕</button>
+                <button className="modal-close" onClick={() => setShowInvoiceModal(false)}>
+                  ✕
+                </button>
               </div>
-              
+
               <div className="invoice-modal-body">
-                {/* Invoice Header */}
                 <div className="invoice-header">
                   <h3>Invoice #{invoiceData.invoice_number}</h3>
-                  <p><strong>Invoice Date:</strong> {invoiceData.invoice_date}</p>
+                  <p>
+                    <strong>Invoice Date:</strong> {invoiceData.invoice_date}
+                  </p>
                 </div>
 
-                {/* User Details */}
                 <div className="invoice-user-details">
                   <h4>Customer Details</h4>
-                  <p><strong>Name:</strong> {invoiceData.user.name}</p>
-                  <p><strong>Email:</strong> {invoiceData.user.email}</p>
-                  <p><strong>Role:</strong> {invoiceData.user.role}</p>
+                  <p>
+                    <strong>Name:</strong> {invoiceData.user.name}
+                  </p>
+                  <p>
+                    <strong>Email:</strong> {invoiceData.user.email}
+                  </p>
+                  <p>
+                    <strong>Role:</strong> {invoiceData.user.role}
+                  </p>
                 </div>
 
-                {/* Orders Table */}
                 <div className="invoice-orders">
                   <h4>Order Summary</h4>
                   {invoiceData.orders && invoiceData.orders.length > 0 ? (
@@ -316,11 +385,17 @@ const UserDashboard = () => {
                       {invoiceData.orders.map((order) => (
                         <div key={order.order_id} className="invoice-order-item">
                           <div className="order-info-header">
-                            <span><strong>Order #{order.order_id}</strong></span>
-                            <span className={`order-status status-${order.status}`}>{order.status}</span>
-                            <span><strong>{order.order_date}</strong></span>
+                            <span>
+                              <strong>Order #{order.order_id}</strong>
+                            </span>
+                            <span className={`order-status status-${order.status}`}>
+                              {order.status}
+                            </span>
+                            <span>
+                              <strong>{order.order_date}</strong>
+                            </span>
                           </div>
-                          
+
                           {order.items && order.items.length > 0 && (
                             <div className="order-items-table">
                               <div className="items-header">
@@ -339,7 +414,7 @@ const UserDashboard = () => {
                               ))}
                             </div>
                           )}
-                          
+
                           <div className="order-total">
                             <strong>Total: Rs. {order.total_price}</strong>
                           </div>
@@ -351,19 +426,34 @@ const UserDashboard = () => {
                   )}
                 </div>
 
-                {/* Invoice Summary */}
                 {invoiceData.summary && (
                   <div className="invoice-summary">
                     <h4>Summary</h4>
-                    <p><strong>Total Orders:</strong> {invoiceData.summary.total_orders}</p>
-                    <p className="grand-total"><strong>Grand Total:</strong> Rs. {invoiceData.summary.total_amount} {invoiceData.summary.currency}</p>
+                    <p>
+                      <strong>Total Orders:</strong> {invoiceData.summary.total_orders}
+                    </p>
+                    <p className="grand-total">
+                      <strong>Grand Total:</strong> Rs. {invoiceData.summary.total_amount}{' '}
+                      {invoiceData.summary.currency}
+                    </p>
                   </div>
                 )}
               </div>
 
               <div className="modal-footer">
-                <button type="button" className="cancel-btn" onClick={() => setShowInvoiceModal(false)}>Close</button>
-                <button type="button" className="submit-btn" onClick={handleDownloadInvoicePDF} disabled={isLoadingInvoice}>
+                <button
+                  type="button"
+                  className="cancel-btn"
+                  onClick={() => setShowInvoiceModal(false)}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="submit-btn"
+                  onClick={handleDownloadInvoicePDF}
+                  disabled={isLoadingInvoice}
+                >
                   {isLoadingInvoice ? '⏳ Downloading...' : '⬇️ Download as JSON'}
                 </button>
               </div>

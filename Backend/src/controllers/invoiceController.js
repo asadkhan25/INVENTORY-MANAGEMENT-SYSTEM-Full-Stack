@@ -26,13 +26,16 @@ export const getUserInvoice = async (req, res) => {
         o.total_price, 
         o.status, 
         o.created_at,
-        json_agg(
-          json_build_object(
-            'product_id', oi.product_id,
-            'quantity', oi.quantity,
-            'price', oi.price,
-            'product_name', p.name
-          )
+        COALESCE(
+          json_agg(
+            json_build_object(
+              'product_id', oi.product_id,
+              'quantity', oi.quantity,
+              'price', oi.price,
+              'product_name', COALESCE(p.name, 'Removed Product')
+            )
+          ) FILTER (WHERE oi.id IS NOT NULL),
+          '[]'
         ) as items
        FROM orders o
        LEFT JOIN order_items oi ON o.id = oi.order_id
@@ -115,13 +118,16 @@ export const downloadInvoiceJSON = async (req, res) => {
         o.total_price, 
         o.status, 
         o.created_at,
-        json_agg(
-          json_build_object(
-            'product_id', oi.product_id,
-            'quantity', oi.quantity,
-            'price', oi.price,
-            'product_name', p.name
-          )
+        COALESCE(
+          json_agg(
+            json_build_object(
+              'product_id', oi.product_id,
+              'quantity', oi.quantity,
+              'price', oi.price,
+              'product_name', COALESCE(p.name, 'Removed Product')
+            )
+          ) FILTER (WHERE oi.id IS NOT NULL),
+          '[]'
         ) as items
        FROM orders o
        LEFT JOIN order_items oi ON o.id = oi.order_id

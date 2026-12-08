@@ -12,7 +12,8 @@ function App() {
     <Router>
       <AuthProvider>
         <Routes>
-          {/* Public Routes */}
+          {/* Public & Portfolio Demo Entry Routes */}
+          <Route path="/demo" element={<LoginPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
 
@@ -36,11 +37,11 @@ function App() {
             }
           />
 
-          {/* Default Route */}
-          <Route path="/" element={<Navigate to="/login" replace />} />
+          {/* Default Route: Portfolio Demo Portal */}
+          <Route path="/" element={<LoginPage />} />
 
-          {/* Catch all - redirect to login */}
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          {/* Catch all */}
+          <Route path="*" element={<Navigate to="/demo" replace />} />
         </Routes>
       </AuthProvider>
     </Router>
